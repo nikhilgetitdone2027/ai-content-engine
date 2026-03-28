@@ -1,23 +1,47 @@
-let store = [];
+import { Pinecone } from "@pinecone-database/pinecone";
 
-export const addDocument = async (text, embedding) => {
-  store.push({ text, embedding });
+// 🔹 Initialize Pinecone
+const pc = new Pinecone({
+  apiKey: process.env.PINECONE_API_KEY
+});
+
+// 🔹 Index name (create this in Pinecone dashboard)
+const index = pc.index(process.env.PINECONE_INDEX);
+
+// 🔹 Add document (store embedding)
+export const addDocument = async (type, userId, text, embedding) => {
+  await index.upsert([
+    {
+      id: `${type}-${userId}-${Date.now()}`,
+      values: embedding,
+      metadata: {
+        text,
+        type,
+        userId
+      }
+    }
+  ]);
 };
 
-const cosineSimilarity = (a, b) => {
-  const dot = a.reduce((sum, val, i) => sum + val * b[i], 0);
-  const magA = Math.sqrt(a.reduce((sum, val) => sum + val * val, 0));
-  const magB = Math.sqrt(b.reduce((sum, val) => sum + val * val, 0));
-  return dot / (magA * magB);
-};
+// 🔹 Search similar documents
+export const similaritySearch = async (
+  type,
+  userId,
+  queryEmbedding,
+  topK = 3
+) => {
+  const result = await index.query({
+    vector: queryEmbedding,
+    topK,
+    includeMetadata: true,
+    filter: {
+      type: { $eq: type },
+      userId: { $eq: userId }
+    }
+  });
 
-export const similaritySearch = async (queryEmbedding, topK = 3) => {
-  const scored = store.map(doc => ({
-    ...doc,
-    score: cosineSimilarity(queryEmbedding, doc.embedding)
+  return result.matches.map(match => ({
+    text: match.metadata.text,
+    score: match.score
   }));
-
-  return scored
-    .sort((a, b) => b.score - a.score)
-    .slice(0, topK);
 };
